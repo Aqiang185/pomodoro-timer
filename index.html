@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>番茄钟 · 专注计时器</title>
+  <style>
+    /* ===== 设计变量：专注模式使用暖色珊瑚，休息模式使用青绿色 ===== */
+    :root {
+      --bg-1: #fff7f5;
+      --bg-2: #eef2ff;
+      --card-bg: rgba(255, 255, 255, 0.72);
+      --text: #2c2a3a;
+      --text-soft: #7a7891;
+      --track: #ececf4;
+      --focus-a: #fb7185;
+      --focus-b: #f97316;
+      --break-a: #34d399;
+      --break-b: #14b8a6;
+      --accent-a: var(--focus-a);
+      --accent-b: var(--focus-b);
+      --shadow: 0 24px 60px -24px rgba(80, 70, 140, 0.35);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body { height: 100%; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      background:
+        radial-gradient(circle at 12% 18%, rgba(251, 113, 133, 0.18), transparent 42%),
+        radial-gradient(circle at 88% 82%, rgba(45, 212, 191, 0.16), transparent 46%),
+        linear-gradient(160deg, var(--bg-1), var(--bg-2));
+      transition: background 0.6s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 休息模式时切换背景与主色调 */
+    body.break-mode {
+      --accent-a: var(--break-a);
+      --accent-b: var(--break-b);
+      background:
+        radial-gradient(circle at 12% 18%, rgba(52, 211, 153, 0.18), transparent 42%),
+        radial-gradient(circle at 88% 82%, rgba(59, 130, 246, 0.14), transparent 46%),
+        linear-gradient(160deg, #f0fdf9, #eef6ff);
+    }
+
+    .app {
+      width: 100%;
+      max-width: 400px;
+      background: var(--card-bg);
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+      border: 1px solid rgba(255, 255, 255, 0.75);
+      border-radius: 32px;
+      box-shadow: var(--shadow);
+      padding: 32px 28px 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+    }
+
+    /* ===== 顶部标题 ===== */
+    .header { text-align: center; }
+    .header h1 {
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+    .header p {
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--text-soft);
+    }
+
+    /* ===== 模式切换 ===== */
+    .modes {
+      display: flex;
+      gap: 6px;
+      padding: 5px;
+      background: rgba(240, 240, 248, 0.85);
+      border-radius: 999px;
+      width: 100%;
+    }
+    .mode-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-soft);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 0;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      font-family: inherit;
+    }
+    .mode-btn.active {
+      background: linear-gradient(135deg, var(--accent-a), var(--accent-b));
+      color: #fff;
+      box-shadow: 0 8px 18px -8px var(--accent-a);
+    }
+
+    /* ===== 圆形进度环 ===== */
+    .ring-wrap {
+      position: relative;
+      width: 260px;
+      height: 260px;
+      max-width: 78vw;
+      max-height: 78vw;
+    }
+    .ring-svg {
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg); /* 让进度从 12 点方向开始 */
+    }
+    .ring-track {
+      fill: none;
+      stroke: var(--track);
+      stroke-width: 14;
+    }
+    .ring-progress {
+      fill: none;
+      stroke: url(#ringGradient);
+      stroke-width: 14;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.12s linear;
+    }
+    /* 渐变两端的颜色跟随当前模式主色 */
+    #ringGradient .grad-start { stop-color: var(--accent-a); }
+    #ringGradient .grad-end { stop-color: var(--accent-b); }
+
+    /* 中心时间与状态文字 */
+    .ring-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .time {
+      font-size: 52px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      font-variant-numeric: tabular-nums;
+      font-feature-settings: "tnum";
+      line-height: 1;
+    }
+    .state-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-soft);
+      letter-spacing: 1px;
+    }
+
+    /* 运行中时圆环轻微呼吸 */
+    .ring-wrap.running .ring-progress { filter: drop-shadow(0 0 6px var(--accent-a)); }
+
+    /* ===== 控制按钮 ===== */
+    .controls {
+      display: flex;
+      gap: 14px;
+      width: 100%;
+    }
+    .btn {
+      border: none;
+      cursor: pointer;
+      font-family: inherit;
+      font-weight: 600;
+      font-size: 15px;
+      border-radius: 16px;
+      padding: 15px 0;
+      transition: transform 0.12s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+
+    .btn-primary {
+      flex: 1.6;
+      color: #fff;
+      background: linear-gradient(135deg, var(--accent-a), var(--accent-b));
+      box-shadow: 0 14px 26px -12px var(--accent-a);
+    }
+    .btn-ghost {
+      flex: 1;
+      color: var(--text);
+      background: rgba(238, 238, 246, 0.9);
+    }
+    .btn-ghost:hover { background: rgba(228, 228, 240, 0.95); }
+
+    /* ===== 今日统计 ===== */
+    .stats {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 14px;
+      background: rgba(248, 248, 252, 0.75);
+      border-radius: 16px;
+    }
+    .stats-count {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--accent-a);
+      font-variant-numeric: tabular-nums;
+    }
+    .stats-text {
+      font-size: 13px;
+      color: var(--text-soft);
+    }
+
+    @media (max-width: 380px) {
+      .app { padding: 26px 20px 22px; border-radius: 26px; }
+      .time { font-size: 44px; }
+      .ring-wrap { width: 220px; height: 220px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="header">
+      <h1>番茄钟</h1>
+      <p>专注当下，好好休息</p>
+    </div>
+
+    <!-- 模式切换 -->
+    <div class="modes" role="tablist">
+      <button class="mode-btn active" id="modeFocus" data-mode="focus">专注 25 分钟</button>
+      <button class="mode-btn" id="modeBreak" data-mode="break">短休息 5 分钟</button>
+    </div>
+
+    <!-- 圆形进度环 -->
+    <div class="ring-wrap" id="ringWrap">
+      <svg class="ring-svg" viewBox="0 0 240 240">
+        <defs>
+          <linearGradient id="ringGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop class="grad-start" offset="0%" />
+            <stop class="grad-end" offset="100%" />
+          </linearGradient>
+        </defs>
+        <circle class="ring-track" cx="120" cy="120" r="100" />
+        <circle class="ring-progress" id="ringProgress" cx="120" cy="120" r="100" />
+      </svg>
+      <div class="ring-center">
+        <div class="time" id="timeDisplay">25:00</div>
+        <div class="state-label" id="stateLabel">准备专注</div>
+      </div>
+    </div>
+
+    <!-- 控制按钮 -->
+    <div class="controls">
+      <button class="btn btn-primary" id="toggleBtn">开始</button>
+      <button class="btn btn-ghost" id="resetBtn">重置</button>
+    </div>
+
+    <!-- 今日专注统计 -->
+    <div class="stats">
+      <span class="stats-count" id="statsCount">0</span>
+      <span class="stats-text">次 · 今日已完成专注</span>
+    </div>
+  </main>
+
+  <script>
+  (function () {
+    "use strict";
+
+    /* ===== 基础配置 ===== */
+    const DURATIONS = {
+      focus: 25 * 60 * 1000, // 专注 25 分钟
+      break: 5 * 60 * 1000   // 短休息 5 分钟
+    };
+    const STORAGE_KEY = "pomodoro.focusStats";
+
+    // 圆环周长：2πr，r = 100
+    const RING_RADIUS = 100;
+    const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+    /* ===== DOM 引用 ===== */
+    const el = {
+      body: document.body,
+      ringWrap: document.getElementById("ringWrap"),
+      ringProgress: document.getElementById("ringProgress"),
+      timeDisplay: document.getElementById("timeDisplay"),
+      stateLabel: document.getElementById("stateLabel"),
+      toggleBtn: document.getElementById("toggleBtn"),
+      resetBtn: document.getElementById("resetBtn"),
+      modeFocus: document.getElementById("modeFocus"),
+      modeBreak: document.getElementById("modeBreak"),
+      statsCount: document.getElementById("statsCount")
+    };
+
+    /* ===== 运行时状态 ===== */
+    let mode = "focus";              // 当前模式：focus | break
+    let totalMs = DURATIONS.focus;   // 当前模式的总时长
+    let remainingMs = totalMs;       // 剩余毫秒
+    let running = false;             // 是否运行中
+    let endTime = 0;                 // 预计结束的时间戳（基于 Date.now，避免累计误差）
+    let rafId = null;                // requestAnimationFrame 句柄
+    let audioCtx = null;             // Web Audio 上下文（用于提示音）
+
+    /* ===== 工具函数 ===== */
+
+    // 获取本地日期字符串 YYYY-MM-DD（用于跨天判断）
+    function localDateStr() {
+      const d = new Date();
+      return (
+        d.getFullYear() + "-" +
+        String(d.getMonth() + 1).padStart(2, "0") + "-" +
+        String(d.getDate()).padStart(2, "0")
+      );
+    }
+
+    // 将毫秒格式化为 MM:SS（向上取整，避免显示 24:59 的跳跃感）
+    function formatTime(ms) {
+      const totalSec = Math.ceil(ms / 1000);
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    }
+
+    /* ===== 今日专注次数（localStorage 持久化） ===== */
+
+    // 读取统计：若存储日期不是今天，则跨天自动清零
+    function loadFocusCount() {
+      const today = localDateStr();
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const data = JSON.parse(raw);
+          if (data && data.date === today) {
+            return data.count || 0;
+          }
+        }
+      } catch (e) {
+        /* 数据损坏时忽略，按 0 处理 */
+      }
+      return 0;
+    }
+
+    // 保存统计：附带今天日期，供下次跨天判断
+    function saveFocusCount(count) {
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({ date: localDateStr(), count: count })
+        );
+      } catch (e) {
+        /* 隐私模式等无法写入时静默忽略 */
+      }
+    }
+
+    // 专注完成：今日次数 +1 并刷新界面
+    function incrementFocusCount() {
+      const next = loadFocusCount() + 1;
+      saveFocusCount(next);
+      el.statsCount.textContent = next;
+    }
+
+    /* ===== 界面更新 ===== */
+
+    // 更新圆环进度：环形随剩余时间减少而收缩
+    function updateRing(ratio) {
+      // ratio: 剩余比例 0~1；offset 越大圆环越短
+      const offset = RING_CIRCUMFERENCE * (1 - ratio);
+      el.ringProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
+      el.ringProgress.style.strokeDashoffset = String(offset);
+    }
+
+    // 统一的显示刷新
+    function render() {
+      el.timeDisplay.textContent = formatTime(remainingMs);
+      const ratio = totalMs > 0 ? remainingMs / totalMs : 0;
+      updateRing(Math.max(0, Math.min(1, ratio)));
+    }
+
+    // 根据模式更新配色、按钮文案等
+    function applyModeTheme() {
+      el.body.classList.toggle("break-mode", mode === "break");
+      el.modeFocus.classList.toggle("active", mode === "focus");
+      el.modeBreak.classList.toggle("active", mode === "break");
+      el.ringWrap.classList.toggle("running", running);
+    }
+
+    // 更新开始/暂停按钮文案与状态文字
+    function updateControlLabels() {
+      if (running) {
+        el.toggleBtn.textContent = "暂停";
+        el.stateLabel.textContent = mode === "focus" ? "专注中…" : "休息中…";
+      } else {
+        el.toggleBtn.textContent = "开始";
+        el.stateLabel.textContent =
+          remainingMs <= 0
+            ? "已完成"
+            : (mode === "focus" ? "准备专注" : "准备休息");
+      }
+      el.ringWrap.classList.toggle("running", running);
+    }
+
+    /* ===== 计时核心（requestAnimationFrame 平滑刷新） ===== */
+
+    function tick() {
+      if (!running) return;
+
+      // 用结束时间戳计算剩余，避免 setInterval 累计误差
+      remainingMs = endTime - Date.now();
+
+      if (remainingMs <= 0) {
+        remainingMs = 0;
+        render();
+        finish();
+        return;
+      }
+      render();
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function start() {
+      // 若已到 0（上一轮已结束），重新从完整时长开始
+      if (remainingMs <= 0) {
+        remainingMs = totalMs;
+      }
+      running = true;
+      endTime = Date.now() + remainingMs;
+      updateControlLabels();
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function pause() {
+      if (!running) return;
+      running = false;
+      cancelAnimationFrame(rafId);
+      // 冻结当前剩余时间
+      remainingMs = Math.max(0, endTime - Date.now());
+      render();
+      updateControlLabels();
+    }
+
+    // 重置：停止并回到当前模式的完整时长
+    function reset() {
+      running = false;
+      cancelAnimationFrame(rafId);
+      totalMs = DURATIONS[mode];
+      remainingMs = totalMs;
+      render();
+      updateControlLabels();
+    }
+
+    // 切换模式：停止计时并载入新模式时长
+    function switchMode(nextMode) {
+      if (mode === nextMode) return;
+      mode = nextMode;
+      running = false;
+      cancelAnimationFrame(rafId);
+      totalMs = DURATIONS[mode];
+      remainingMs = totalMs;
+      applyModeTheme();
+      render();
+      updateControlLabels();
+    }
+
+    /* ===== 结束处理：提示 + 计数 ===== */
+
+    // 播放提示音（Web Audio 合成，不依赖外部资源）
+    function playBeep() {
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          audioCtx = new AC();
+        }
+        if (audioCtx.state === "suspended") audioCtx.resume();
+
+        // 播放三声短促的提示音
+        [0, 0.28, 0.56].forEach(function (offset, i) {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = i === 2 ? 1046.5 : 880; // A5 / C6
+          const t = audioCtx.currentTime + offset;
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+          osc.connect(gain).connect(audioCtx.destination);
+          osc.start(t);
+          osc.stop(t + 0.24);
+        });
+      } catch (e) {
+        /* 音频不可用时忽略 */
+      }
+    }
+
+    // 结束提示：改变页面标题 + 短提示音
+    let titleTimer = null;
+    function notifyDone(isFocus) {
+      const original = "番茄钟 · 专注计时器";
+      const msg = isFocus ? "✅ 专注完成！该休息啦" : "⏰ 休息结束！继续专注";
+      document.title = msg;
+      clearTimeout(titleTimer);
+      titleTimer = setTimeout(function () {
+        document.title = original;
+      }, 6000);
+      playBeep();
+    }
+
+    // 计时归零
+    function finish() {
+      running = false;
+      cancelAnimationFrame(rafId);
+
+      if (mode === "focus") {
+        incrementFocusCount();   // 专注完成，今日次数 +1
+        notifyDone(true);
+      } else {
+        notifyDone(false);       // 休息结束只提示，不计数
+      }
+      render();
+      updateControlLabels();
+    }
+
+    /* ===== 事件绑定 ===== */
+
+    el.toggleBtn.addEventListener("click", function () {
+      if (running) {
+        pause();
+      } else {
+        start();
+      }
+    });
+
+    el.resetBtn.addEventListener("click", function () {
+      reset();
+    });
+
+    el.modeFocus.addEventListener("click", function () {
+      switchMode("focus");
+    });
+
+    el.modeBreak.addEventListener("click", function () {
+      switchMode("break");
+    });
+
+    // 空格键快捷开始/暂停
+    document.addEventListener("keydown", function (e) {
+      if (e.code === "Space" && e.target === document.body) {
+        e.preventDefault();
+        running ? pause() : start();
+      }
+    });
+
+    /* ===== 初始化 ===== */
+    function init() {
+      totalMs = DURATIONS[mode];
+      remainingMs = totalMs;
+      el.statsCount.textContent = loadFocusCount(); // 载入今日次数（跨天自动清零）
+      applyModeTheme();
+      render();
+      updateControlLabels();
+    }
+
+    init();
+  })();
+  </script>
+</body>
+</html>
